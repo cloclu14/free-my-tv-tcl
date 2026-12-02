@@ -3,6 +3,9 @@
 # The TV runs a browser and no apps, so the build is the browser one (the same files the upstream ships for a
 # browser preview), with tools/tcl_patch.py applied: the shelf holds the portals and a click opens the address.
 # The upstream sources are fetched here, so this repository carries only the patch and the settings.
+#
+# The build goes out twice: as Pages (the site proper) and as one file in docs/ (a copy for any host that serves
+# a single file, reachable through raw.githack.com without the Pages setup).
 name: Build and publish
 
 on:
@@ -15,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -46,15 +49,32 @@ jobs:
         run: |
           cd upstream
           python3 webos/build.py --preview
+      - name: Fold it into one file
+        run: |
+          cd upstream
+          python3 ../here/tools/bundle.py out/webos build/free-my-tv.html
       - name: Turn Pages on for this repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh api --method POST /repos/${{ github.repository }}/pages -f build_type=workflow || \
           gh api --method PATCH /repos/${{ github.repository }}/pages -f build_type=workflow || true
-      - uses: actions/configure-pages@v6
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: upstream/out/webos
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@v4
+      - name: Keep a one-file copy in docs/
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd here
+          mkdir -p docs
+          cp ../upstream/build/free-my-tv.html docs/free-my-tv.html
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/free-my-tv.html
+          git diff --staged --quiet || git commit -m 'The one-file build'
+          git push origin HEAD:main

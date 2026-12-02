@@ -1,0 +1,54 @@
+# Builds Free My TV for the TCL L43P6US and publishes it on GitHub Pages.
+#
+# The TV runs a browser and no apps, so the build is the browser one (the same files the upstream ships for a
+# browser preview), with tools/tcl_patch.py applied: the shelf holds the portals and a click opens the address.
+# The upstream sources are fetched here, so this repository carries only the patch and the settings.
+name: Build and publish
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/**'
+      - 'config.properties'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: v1.5.0
+          path: upstream
+      - uses: actions/checkout@v4
+        with:
+          path: here
+      - name: Patch the upstream for this TV
+        run: python3 here/tools/tcl_patch.py upstream
+      - name: The settings for this TV
+        run: cp here/config.properties upstream/config.properties
+      - name: Build
+        run: |
+          cd upstream
+          python3 webos/build.py --preview
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: upstream/out/webos
+      - id: deployment
+        uses: actions/deploy-pages@v4

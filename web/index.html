@@ -1,1 +1,219 @@
-PLACEHOLDER
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>Free My TV — TCL L43P6US</title>
+<!--
+  Free My TV, adapted for the TCL L43P6US (Linux TV, T-Browser only: no app shelf, no developer mode).
+
+  The browser in this TV is a 2015-era Chromium. It knows the flexbox of that time, but not CSS grid
+  (Chrome 57+), not flex gap (Chrome 84+), not the inset shorthand (Chrome 87+), and fetch() is not
+  guaranteed. So the tiles carry absolute coordinates, the weather goes through XMLHttpRequest, and the
+  script stays ES5. The tiles are in the markup, not built by the script: if the engine trips over
+  anything, the grid still shows.
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0B0B0D; }
+  body {
+    color: #F2F3F5;
+    font-family: "Segoe UI", "Roboto", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #bg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 0;
+        background: -webkit-radial-gradient(1200px 700px at 78% -8%, #1B2B4A 0%, rgba(27,43,74,0) 62%),
+                    -webkit-radial-gradient(900px 600px at 4% 104%, #241733 0%, rgba(36,23,51,0) 60%),
+                    -webkit-linear-gradient(160deg, #10131C 0%, #0B0B0D 58%, #07070A 100%);
+        background: radial-gradient(1200px 700px at 78% -8%, #1B2B4A 0%, rgba(27,43,74,0) 62%),
+                    radial-gradient(900px 600px at 4% 104%, #241733 0%, rgba(36,23,51,0) 60%),
+                    linear-gradient(160deg, #10131C 0%, #0B0B0D 58%, #07070A 100%); }
+  #bg:after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+        background: -webkit-linear-gradient(180deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 30%);
+        background: linear-gradient(180deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 30%); }
+
+  #ui { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 1; }
+
+  /* шапка: часы слева, погода справа - обе на абсолютных координатах, без flex */
+  #clock { position: absolute; left: 96px; top: 62px; font-size: 132px; font-weight: 200;
+           line-height: .96; letter-spacing: -3px; }
+  #date { position: absolute; left: 100px; top: 202px; font-size: 30px; font-weight: 300; color: #9AA3B2; }
+  #wx { position: absolute; right: 96px; top: 74px; text-align: right; }
+  #wx .temp { font-size: 62px; font-weight: 200; line-height: 1; }
+  #wx .desc { margin-top: 8px; font-size: 26px; font-weight: 300; color: #C3CAD6; }
+  #wx .city { margin-top: 4px; font-size: 22px; font-weight: 300; color: #7C8698; }
+
+  /* плитки: 5x3, координаты проставлены в разметке */
+  #grid { position: absolute; left: 96px; top: 330px; width: 1728px; height: 660px; }
+  .tile { position: absolute; width: 323px; height: 200px; border-radius: 22px; overflow: hidden;
+          cursor: pointer; outline: none; background: #1A1D26;
+          -webkit-box-shadow: 0 10px 34px rgba(0,0,0,.45); box-shadow: 0 10px 34px rgba(0,0,0,.45);
+          -webkit-transition: -webkit-transform .13s ease; transition: transform .13s ease; }
+  .tile .tint { position: absolute; left: 0; top: 0; right: 0; bottom: 0; opacity: .92; }
+  .tile .glyph { position: absolute; left: 50%; top: 42%;
+          -webkit-transform: translate(-50%,-50%); transform: translate(-50%,-50%);
+          font-size: 74px; font-weight: 700; letter-spacing: -2px; color: rgba(255,255,255,.94);
+          text-shadow: 0 4px 18px rgba(0,0,0,.35); }
+  .tile .label { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 22px 18px;
+          font-size: 30px; font-weight: 500; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+  .tile .badge { position: absolute; right: 18px; top: 16px; font-size: 17px; font-weight: 600; letter-spacing: .6px;
+          color: rgba(255,255,255,.82); background: rgba(0,0,0,.32); border-radius: 10px; padding: 5px 11px; }
+  .tile.sel { -webkit-transform: scale(1.055); transform: scale(1.055); z-index: 2;
+          -webkit-box-shadow: 0 0 0 5px #FFFFFF, 0 16px 46px rgba(0,0,0,.6);
+          box-shadow: 0 0 0 5px #FFFFFF, 0 16px 46px rgba(0,0,0,.6); }
+  .tile.sel .label { text-shadow: 0 2px 14px rgba(0,0,0,.7); }
+
+  #foot { position: absolute; left: 96px; right: 96px; bottom: 56px; font-size: 24px; font-weight: 300; color: #798393; }
+  #foot b { color: #C6CEDA; font-weight: 600; }
+  #foot .right { position: absolute; right: 0; bottom: 0; color: #6B7488; }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div id="ui">
+  <div id="clock">--:--</div>
+  <div id="date">&nbsp;</div>
+  <div id="wx">
+    <div class="temp" id="wtemp">&nbsp;</div>
+    <div class="desc" id="wdesc">&nbsp;</div>
+    <div class="city" id="wcity">&nbsp;</div>
+  </div>
+
+  <div id="grid">
+    <div class="tile" tabindex="0" data-url="http://operatv.obovse.ru/2.5/" style="left:0px;top:0px"><div class="tint" style="background:#D6202A"></div><div class="glyph">FP</div><div class="badge">проверено</div><div class="label">ForkPlayer</div></div>
+    <div class="tile" tabindex="0" data-url="https://torrent-tv.com/" style="left:351px;top:0px"><div class="tint" style="background:#C9A227"></div><div class="glyph">TT</div><div class="badge">IPTV</div><div class="label">Torrent-TV</div></div>
+    <div class="tile" tabindex="0" data-url="https://m.youtube.com/" style="left:702px;top:0px"><div class="tint" style="background:#E02020"></div><div class="glyph">YT</div><div class="label">YouTube</div></div>
+    <div class="tile" tabindex="0" data-url="https://rutube.ru/" style="left:1053px;top:0px"><div class="tint" style="background:#2B2F36"></div><div class="glyph">RT</div><div class="label">Rutube</div></div>
+    <div class="tile" tabindex="0" data-url="https://vkvideo.ru/" style="left:1404px;top:0px"><div class="tint" style="background:#0A78D8"></div><div class="glyph">VK</div><div class="label">VK Видео</div></div>
+    <div class="tile" tabindex="0" data-url="https://megogo.net/" style="left:0px;top:224px"><div class="tint" style="background:#0B1F3A"></div><div class="glyph">MG</div><div class="label">MEGOGO</div></div>
+    <div class="tile" tabindex="0" data-url="https://ivi.ru/" style="left:351px;top:224px"><div class="tint" style="background:#E08A00"></div><div class="glyph">IV</div><div class="label">IVI</div></div>
+    <div class="tile" tabindex="0" data-url="https://okko.tv/" style="left:702px;top:224px"><div class="tint" style="background:#00875A"></div><div class="glyph">OK</div><div class="label">OKKO</div></div>
+    <div class="tile" tabindex="0" data-url="https://kinopoisk.ru/" style="left:1053px;top:224px"><div class="tint" style="background:#F0B400"></div><div class="glyph">КП</div><div class="label">Кинопоиск</div></div>
+    <div class="tile" tabindex="0" data-url="https://matchtv.ru/live" style="left:1404px;top:224px"><div class="tint" style="background:#C8102E"></div><div class="glyph">МТ</div><div class="label">Матч ТВ</div></div>
+    <div class="tile" tabindex="0" data-url="https://smotrim.ru/brand/rossiya-1" style="left:0px;top:448px"><div class="tint" style="background:#0B4E9B"></div><div class="glyph">Р1</div><div class="label">Россия 1</div></div>
+    <div class="tile" tabindex="0" data-url="https://1tv.ru/live" style="left:351px;top:448px"><div class="tint" style="background:#0F9ED5"></div><div class="glyph">1</div><div class="label">Первый</div></div>
+    <div class="tile" tabindex="0" data-url="https://ntv.ru/air/" style="left:702px;top:448px"><div class="tint" style="background:#00713C"></div><div class="glyph">НТ</div><div class="label">НТВ</div></div>
+    <div class="tile" tabindex="0" data-url="https://tvcenter.ru/online" style="left:1053px;top:448px"><div class="tint" style="background:#1B4E9B"></div><div class="glyph">ТВЦ</div><div class="label">ТВ Центр</div></div>
+    <div class="tile" tabindex="0" data-url="https://www.youtube.com/kids" style="left:1404px;top:448px"><div class="tint" style="background:#D93025"></div><div class="glyph">ЮК</div><div class="label">YouTube Kids</div></div>
+  </div>
+
+  <div id="foot">
+    <b>OK</b> — открыть &nbsp;·&nbsp; <b>стрелки</b> — выбор &nbsp;·&nbsp; <b>назад</b> — вернуться
+    <span class="right">Free My TV для TCL L43P6US · сохранить в закладки (INFO на пульте)</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var tiles = [];
+  var links = [];
+  var grid = document.getElementById('grid');
+  var all = grid.querySelectorAll('.tile');
+  for (var i = 0; i < all.length; i++) {
+    tiles.push(all[i]);
+    links.push(all[i].getAttribute('data-url'));
+  }
+
+  var sel = 0;
+  function select(idx) {
+    if (idx < 0 || idx >= tiles.length) return;
+    sel = idx;
+    for (var i = 0; i < tiles.length; i++) {
+      if (i === idx) tiles[i].className = 'tile sel';
+      else tiles[i].className = 'tile';
+    }
+  }
+  select(0);
+
+  function open(idx) {
+    /* Уходим на ту же вкладку: кнопка «назад» в тулбаре возвращает на эту страницу. */
+    try { window.location.href = links[idx]; } catch (e) { window.open(links[idx], '_blank'); }
+  }
+  for (var k = 0; k < tiles.length; k++) {
+    (function (idx) {
+      tiles[idx].onclick = function () { open(idx); };
+      tiles[idx].onfocus = function () { select(idx); };
+    })(k);
+  }
+
+  /* стрелки D-pad пульта приходят как события клавиатуры */
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    var cols = 5, next = -1;
+    if (k === 39) next = sel + 1;
+    else if (k === 37) next = sel - 1;
+    else if (k === 40) next = sel + cols;
+    else if (k === 38) next = sel - cols;
+    else if (k === 13 || k === 32) { open(sel); if (e.preventDefault) e.preventDefault(); return; }
+    else if (k === 8) { history.back(); if (e.preventDefault) e.preventDefault(); return; }
+    else return;
+    if (e.preventDefault) e.preventDefault();
+    if (next < 0 || next >= tiles.length) return;
+    if (Math.floor(next / cols) !== Math.floor(sel / cols) && (k === 39 || k === 37)) return;
+    select(next);
+    if (tiles[sel].focus) tiles[sel].focus();
+  });
+
+  /* часы и дата */
+  var MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+  var DAYS = ['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'];
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function tick() {
+    var d = new Date();
+    document.getElementById('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    document.getElementById('date').textContent =
+      DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  /* погода: Open-Meteo без ключа. XHR, а не fetch: в этом движке fetch может отсутствовать */
+  function wx(code) {
+    if (code === 0) return 'Ясно';
+    if (code === 1) return 'Малооблачно';
+    if (code === 2) return 'Переменная облачность';
+    if (code === 3) return 'Пасмурно';
+    if (code === 45 || code === 48) return 'Туман';
+    if (code >= 51 && code <= 57) return 'Морось';
+    if (code >= 61 && code <= 67) return 'Дождь';
+    if (code >= 71 && code <= 77) return 'Снег';
+    if (code >= 80 && code <= 82) return 'Дождь';
+    if (code >= 85 && code <= 86) return 'Снег';
+    if (code >= 95) return 'Гроза';
+    return '';
+  }
+  function setWx(temp, desc) {
+    document.getElementById('wtemp').textContent = temp;
+    document.getElementById('wdesc').textContent = desc;
+    document.getElementById('wcity').textContent = 'Минск';
+  }
+  function wxFail() { setWx('--\u00b0', 'Погода недоступна'); }
+  function loadWx() {
+    var url = 'https://api.open-meteo.com/v1/forecast?latitude=53.9&longitude=27.57' +
+              '&current=temperature_2m,weather_code,is_day&timezone=Europe%2FMinsk';
+    try {
+      var x = new XMLHttpRequest();
+      x.open('GET', url, true);
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        if (x.status !== 200) { wxFail(); return; }
+        var j = null;
+        try { j = JSON.parse(x.responseText); } catch (e) { wxFail(); return; }
+        var c = j && j.current;
+        if (!c) { wxFail(); return; }
+        setWx(Math.round(c.temperature_2m) + '\u00b0', wx(c.weather_code));
+      };
+      x.onerror = wxFail;
+      x.ontimeout = wxFail;
+      x.timeout = 9000;
+      x.send(null);
+    } catch (e) { wxFail(); }
+  }
+  loadWx();
+  setInterval(loadWx, 15 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
